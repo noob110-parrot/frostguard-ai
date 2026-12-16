@@ -77,3 +77,13 @@ def mark_sent(night, pincode, crop, lang, tag, severity, count):
         UpdateExpression="SET sent_severity = :s, sent_count = if_not_exists(sent_count, :z) + :c",
         ExpressionAttributeValues={":s": severity, ":c": count, ":z": 0},
     )
+
+
+def get_map(night):
+    item = TABLE.get_item(Key={"PK": "MAP", "SK": f"NIGHT#{night}"}).get("Item")
+    return {"places": json.loads(item["data"]), "ts": int(item["ts"])} if item else None
+
+
+def put_map(night, places, ts):
+    TABLE.put_item(Item={"PK": "MAP", "SK": f"NIGHT#{night}", "data": json.dumps(places), "ts": ts,
+                         "ttl": ts + 2 * DAY})

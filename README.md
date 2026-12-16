@@ -41,6 +41,8 @@ Copy the `DashboardUrl` output. Later deploys only need `sam deploy`.
 ## 6. Demo
 Open `DashboardUrl`, enter 141001, choose potato and Hindi, tick **Simulate cold wave**, and click Check. You should see a HIGH score, the Nova Micro advisory and Hindi audio.
 
+Click **India risk map** (top right) to see a heat map of tonight's frost risk for about 100 places across India. Tick **Simulate cold wave** there too, and click any place in the list or on the map to see its details.
+
 Or test from the terminal:
 ```bash
 curl "DASHBOARD_URL/risk?pincode=141001&crop=potato&lang=hi&simulate=true"
@@ -78,6 +80,8 @@ sam delete --stack-name frostguard
 - Bedrock and Polly run once per (night, pincode, crop, language). Results are cached in DynamoDB with a 7-day TTL, and repeat dashboard clicks cost $0.
 - MP3s auto-delete after 7 days, and logs are kept 7 days.
 - Nova Micro costs about $0.00003 per advisory, and Polly neural about $0.004 per Hindi advisory.
+- The India map makes one Open-Meteo request for all places and caches it for 3 hours.
+- If Bedrock is unavailable, advisories use a vetted template. Hindi and English templates are built in; other languages are translated by Amazon Translate (about $0.003 each).
 
 ## Files
 | File | Purpose |
@@ -88,5 +92,7 @@ sam delete --stack-name frostguard
 | `src/advisory.py` | Nova Micro advisory (template fallback) and Polly MP3 to S3 |
 | `src/pipeline.py` | Assess pincode and cached advisory generation |
 | `src/risk_engine.py` | Scheduled scan, cooldown, email/SMS dispatch |
-| `src/api.py` | Dashboard, `/risk`, `/register`, `/a/…` audio redirect |
+| `src/api.py` | Dashboard, `/map`, `/map-data`, `/risk`, `/register`, `/a/…` audio redirect |
 | `src/dashboard.html` | Web UI with simulate toggle, chart, audio player and cost telemetry |
+| `src/india_map.py` | Nationwide risk for about 100 places, cached 3 h |
+| `src/map.html` | India heat map page (`/map`) |

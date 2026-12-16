@@ -68,13 +68,15 @@ Resources:
         - S3CrudPolicy: {BucketName: !Ref AudioBucket}
         - Statement:
             - Effect: Allow
-              Action: [bedrock:InvokeModel, polly:SynthesizeSpeech, sns:Publish, sns:Subscribe]
+              Action: [bedrock:InvokeModel, polly:SynthesizeSpeech, translate:TranslateText, sns:Publish, sns:Subscribe]
               Resource: "*"
       Events:
         Dashboard: {Type: HttpApi, Properties: {ApiId: !Ref FrostApi, Method: GET, Path: /}}
         Risk: {Type: HttpApi, Properties: {ApiId: !Ref FrostApi, Method: GET, Path: /risk}}
         Register: {Type: HttpApi, Properties: {ApiId: !Ref FrostApi, Method: POST, Path: /register}}
         Audio: {Type: HttpApi, Properties: {ApiId: !Ref FrostApi, Method: GET, Path: "/a/{key+}"}}
+        MapPage: {Type: HttpApi, Properties: {ApiId: !Ref FrostApi, Method: GET, Path: /map}}
+        MapData: {Type: HttpApi, Properties: {ApiId: !Ref FrostApi, Method: GET, Path: /map-data}}
 
   RiskEngineFunction:
     Type: AWS::Serverless::Function
@@ -93,7 +95,7 @@ Resources:
         - S3CrudPolicy: {BucketName: !Ref AudioBucket}
         - Statement:
             - Effect: Allow
-              Action: [bedrock:InvokeModel, polly:SynthesizeSpeech, sns:Publish, sns:Subscribe]
+              Action: [bedrock:InvokeModel, polly:SynthesizeSpeech, translate:TranslateText, sns:Publish, sns:Subscribe]
               Resource: "*"
       Events:
         EveningScan:

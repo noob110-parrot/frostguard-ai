@@ -1,4 +1,4 @@
-"""HTTP API: GET / (dashboard), GET /risk, POST /register, GET /a/{key} (audio redirect)."""
+"""HTTP API: GET / (dashboard), GET /map (India heat map), GET /map-data, GET /risk, POST /register, GET /a/{key} (audio redirect)."""
 import base64
 import json
 import os
@@ -10,10 +10,13 @@ from botocore.config import Config
 from botocore.exceptions import ClientError
 
 import advisory
+import india_map
 import pipeline
 import store
 
-HTML = open(os.path.join(os.path.dirname(__file__), "dashboard.html"), encoding="utf-8").read()
+_HERE = os.path.dirname(__file__)
+HTML = open(os.path.join(_HERE, "dashboard.html"), encoding="utf-8").read()
+MAP_HTML = open(os.path.join(_HERE, "map.html"), encoding="utf-8").read()
 BUCKET = os.environ["BUCKET"]
 TOPIC_ARN = os.environ["TOPIC_ARN"]
 CROPS = set(advisory.CROP_ACTIONS)
@@ -56,6 +59,11 @@ def handler(event, _ctx):
     try:
         if route == "GET /":
             return _resp(200, HTML, "text/html; charset=utf-8")
+        if route == "GET /map":
+            return _resp(200, MAP_HTML, "text/html; charset=utf-8")
+        if route == "GET /map-data":
+            q = event.get("queryStringParameters") or {}
+            return _resp(200, india_map.map_points(q.get("simulate") == "true"))
         if route == "GET /risk":
             return risk(event.get("queryStringParameters") or {})
         if route == "POST /register":

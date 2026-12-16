@@ -25,7 +25,7 @@ DEMO_PINCODES = {
 
 def _get_json(url, params):
     req = urllib.request.Request(f"{url}?{urllib.parse.urlencode(params)}", headers=HEADERS)
-    with urllib.request.urlopen(req, timeout=10) as r:
+    with urllib.request.urlopen(req, timeout=20) as r:
         return json.loads(r.read())
 
 
@@ -46,21 +46,36 @@ def night_window(now=None):
     return start, start + timedelta(hours=7)
 
 
-def fetch_night(lat, lon, now=None):
-    start, end = night_window(now)
-    h = _get_json(OPEN_METEO, {
-        "latitude": lat, "longitude": lon,
-        "hourly": "temperature_2m,dew_point_2m,wind_speed_10m,cloud_cover",
-        "wind_speed_unit": "ms", "timezone": "Asia/Kolkata",
-        "past_days": 1, "forecast_days": 2,
-    })["hourly"]
+HOURLY = {"hourly": "temperature_2m,dew_point_2m,wind_speed_10m,cloud_cover", "wind_speed_unit": "ms",
+          "timezone": "Asia/Kolkata", "past_days": 1, "forecast_days": 2}
+
+
+def _night_hours(h, start, end):
     hours = []
     for i, t in enumerate(h["time"]):
         ts = datetime.fromisoformat(t).replace(tzinfo=IST)
-        if start <= ts <= end and h["temperature_2m"][i] is not None:
+        if start <= ts <= end and None not in (h["temperature_2m"][i], h["dew_point_2m"][i],
+                                               h["wind_speed_10m"][i], h["cloud_cover"][i]):
             hours.append({"time": t, "t2m": h["temperature_2m"][i], "td": h["dew_point_2m"][i],
                           "wind": h["wind_speed_10m"][i], "cloud": h["cloud_cover"][i]})
-    return start.date().isoformat(), hours
+    return hours
+
+
+def fetch_night(lat, lon, now=None):
+    start, end = night_window(now)
+    h = _get_json(OPEN_METEO, {"latitude": lat, "longitude": lon, **HOURLY})["hourly"]
+    return start.date().isoformat(), _night_hours(h, start, end)
+
+
+def fetch_many(places, now=None):
+    """places: [(name, lat, lon)] -> [{name, lat, lon, hours}] in one Open-Meteo request."""
+    start, end = night_window(now)
+    data = _get_json(OPEN_METEO, {"latitude": ",".join(str(p[1]) for p in places),
+                                  "longitude": ",".join(str(p[2]) for p in places), **HOURLY})
+    if isinstance(data, dict):
+        data = [data]
+    return [{"name": n, "lat": la, "lon": lo, "hours": _night_hours(d["hourly"], start, end)}
+            for (n, la, lo), d in zip(places, data)]
 
 
 def simulated_night(now=None):

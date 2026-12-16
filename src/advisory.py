@@ -12,7 +12,7 @@ LANGS = {"hi": "Hindi", "en": "English", "pa": "Punjabi", "mr": "Marathi", "bn":
 VOICES = {"hi": [("Kajal", "hi-IN", "neural"), ("Aditi", "hi-IN", "standard")],
           "en": [("Kajal", "en-IN", "neural"), ("Aditi", "en-IN", "standard")]}
 # USD list prices, us-east-1
-PRICE = {"in_tok": 0.035e-6, "out_tok": 0.14e-6, "neural": 16e-6, "standard": 4e-6}
+PRICE = {"in_tok": 0.035e-6, "out_tok": 0.14e-6, "neural": 16e-6, "standard": 4e-6, "translate": 15e-6}
 
 # Vetted actions per crop; the model only phrases these, it does not invent treatments.
 CROP_ACTIONS = {
@@ -29,9 +29,12 @@ SYSTEM = (
     "Plain spoken language, no markdown, no emojis, no bullet points. At most 3 short sentences, under 60 words."
 )
 
+HINDI_CROPS = {"potato": "आलू", "mustard": "सरसों", "wheat": "गेहूं", "peas": "मटर", "vegetables": "सब्ज़ियों"}
+
 bedrock = boto3.client("bedrock-runtime")
 polly = boto3.client("polly")
 s3 = boto3.client("s3")
+translate = boto3.client("translate")
 
 
 def write(crop, lang, place, risk):
@@ -54,13 +57,21 @@ def write(crop, lang, place, risk):
         return text, u["inputTokens"] * PRICE["in_tok"] + u["outputTokens"] * PRICE["out_tok"], "bedrock"
     except Exception as e:  # never leave a farmer without an alert
         print("bedrock failed, using template:", repr(e))
-        return fallback(crop, lang, risk), 0.0, "template"
+    text = fallback(crop, lang, risk)
+    if lang in ("hi", "en"):
+        return text, 0.0, "template"
+    try:  # vetted English template -> farmer's language (deterministic, no generation)
+        out = translate.translate_text(Text=text, SourceLanguageCode="en", TargetLanguageCode=lang)
+        return out["TranslatedText"], len(text) * PRICE["translate"], "translate"
+    except Exception as e:
+        print("translate failed, sending English:", repr(e))
+        return text, 0.0, "template"
 
 
 def fallback(crop, lang, risk):
     tg = risk["est_ground_temp"]
     if lang == "hi":
-        return (f"पाला चेतावनी: आज रात {crop} की फसल पर पाले का खतरा है, फसल के पास तापमान {tg} डिग्री तक गिर सकता है। "
+        return (f"पाला चेतावनी: आज रात {HINDI_CROPS.get(crop, crop)} की फसल पर पाले का खतरा है, फसल के पास तापमान {tg} डिग्री तक गिर सकता है। "
                 "सूर्यास्त से पहले हल्की सिंचाई करें और पौधों को पुआल से ढकें। आधी रात के बाद खेत की हवा वाली ओर धुआं करें।")
     return (f"Frost warning: {risk['severity']} frost risk tonight for your {crop}; crop-level temperature may fall to {tg} C. "
             "Lightly irrigate before sunset and cover young plants with straw. After midnight, make smoke on the windward side of the field.")
