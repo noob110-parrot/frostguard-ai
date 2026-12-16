@@ -1,0 +1,123 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: FrostGuard AI - radiative frost risk + multilingual voice advisories
+
+Parameters:
+  ModelId:
+    Type: String
+    Default: us.amazon.nova-micro-v1:0
+    Description: Bedrock model / inference profile id (Nova Micro)
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Architectures: [arm64]
+    MemorySize: 256
+    CodeUri: src/
+
+Resources:
+  Table:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: PK, AttributeType: S}
+        - {AttributeName: SK, AttributeType: S}
+      KeySchema:
+        - {AttributeName: PK, KeyType: HASH}
+        - {AttributeName: SK, KeyType: RANGE}
+      TimeToLiveSpecification: {AttributeName: ttl, Enabled: true}
+
+  AudioBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          - {Id: expire-audio, Status: Enabled, ExpirationInDays: 7}
+
+  AlertTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      DisplayName: FrostGuard
+
+  FrostApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      DefaultRouteSettings:      # caps abuse of the public demo URL
+        ThrottlingBurstLimit: 10
+        ThrottlingRateLimit: 5
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: api.handler
+      Timeout: 29
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref Table
+          BUCKET: !Ref AudioBucket
+          TOPIC_ARN: !Ref AlertTopic
+          MODEL_ID: !Ref ModelId
+      Policies:
+        - DynamoDBCrudPolicy: {TableName: !Ref Table}
+        - S3CrudPolicy: {BucketName: !Ref AudioBucket}
+        - Statement:
+            - Effect: Allow
+              Action: [bedrock:InvokeModel, polly:SynthesizeSpeech, sns:Publish, sns:Subscribe]
+              Resource: "*"
+      Events:
+        Dashboard: {Type: HttpApi, Properties: {ApiId: !Ref FrostApi, Method: GET, Path: /}}
+        Risk: {Type: HttpApi, Properties: {ApiId: !Ref FrostApi, Method: GET, Path: /risk}}
+        Register: {Type: HttpApi, Properties: {ApiId: !Ref FrostApi, Method: POST, Path: /register}}
+        Audio: {Type: HttpApi, Properties: {ApiId: !Ref FrostApi, Method: GET, Path: "/a/{key+}"}}
+
+  RiskEngineFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: risk_engine.handler
+      Timeout: 300
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref Table
+          BUCKET: !Ref AudioBucket
+          TOPIC_ARN: !Ref AlertTopic
+          MODEL_ID: !Ref ModelId
+          API_URL: !Sub "https://${FrostApi}.execute-api.${AWS::Region}.amazonaws.com"
+      Policies:
+        - DynamoDBCrudPolicy: {TableName: !Ref Table}
+        - S3CrudPolicy: {BucketName: !Ref AudioBucket}
+        - Statement:
+            - Effect: Allow
+              Action: [bedrock:InvokeModel, polly:SynthesizeSpeech, sns:Publish, sns:Subscribe]
+              Resource: "*"
+      Events:
+        EveningScan:
+          Type: Schedule
+          Properties:
+            Schedule: cron(30 10,13 * * ? *)   # 16:00 and 19:00 IST
+            Input: '{"simulate": false}'
+
+  ApiLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${ApiFunction}
+      RetentionInDays: 7
+
+  EngineLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${RiskEngineFunction}
+      RetentionInDays: 7
+
+Outputs:
+  DashboardUrl:
+    Value: !Sub "https://${FrostApi}.execute-api.${AWS::Region}.amazonaws.com/"
+  AudioBucketName:
+    Value: !Ref AudioBucket
+  AlertTopicArn:
+    Value: !Ref AlertTopic

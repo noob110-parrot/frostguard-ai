@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FrostGuard AI</title>
+<style>
+:root{--bg:#0b1220;--card:#121a2b;--line:#24304a;--text:#e6ecf5;--muted:#8b97ad;--low:#22c55e;--mod:#f59e0b;--high:#ef4444;--ice:#60a5fa}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--text)}
+header{padding:18px 24px;border-bottom:1px solid var(--line)}h1{margin:0;font-size:22px}header p{margin:2px 0 0;color:var(--muted)}
+main{max-width:1040px;margin:0 auto;padding:20px;display:grid;gap:16px;grid-template-columns:320px 1fr}
+@media(max-width:820px){main{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
+label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
+input,select,button{width:100%;padding:9px 10px;border-radius:8px;border:1px solid var(--line);background:#0e1626;color:var(--text);font:inherit}
+button{background:var(--ice);color:#06101f;border:0;font-weight:600;margin-top:14px;cursor:pointer}button:disabled{opacity:.6}
+.toggle{display:flex;align-items:center;gap:8px;margin-top:14px}.toggle input{width:auto}.toggle label{margin:0;color:var(--text)}
+.score{display:flex;align-items:center;gap:16px}.big{font-size:52px;font-weight:700;line-height:1}
+.badge{display:inline-block;padding:3px 10px;border-radius:999px;font-weight:700;font-size:12px;color:#06101f;margin-right:6px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:14px}.stat{background:#0e1626;border-radius:8px;padding:8px}
+.stat b{display:block;font-size:18px}.stat span{font-size:12px;color:var(--muted)}
+.adv{font-size:17px;white-space:pre-wrap}.muted{color:var(--muted);font-size:13px}audio{width:100%;margin-top:8px}
+svg text{fill:var(--muted);font-size:11px}
+</style></head><body>
+<header><h1>❄ FrostGuard AI</h1><p>Hyper-local radiative frost risk and voice advisories for rabi crops</p></header>
+<main>
+<section>
+  <div class="card">
+    <label for="pin">Pincode</label><input id="pin" value="141001" maxlength="6" inputmode="numeric">
+    <label for="crop">Crop</label>
+    <select id="crop"><option>potato</option><option>mustard</option><option>wheat</option><option>peas</option><option>vegetables</option></select>
+    <label for="lang">Language</label>
+    <select id="lang">
+      <option value="hi">Hindi (voice)</option><option value="en">English (voice)</option><option value="pa">Punjabi</option>
+      <option value="mr">Marathi</option><option value="bn">Bengali</option><option value="gu">Gujarati</option>
+      <option value="ta">Tamil</option><option value="te">Telugu</option><option value="kn">Kannada</option>
+    </select>
+    <div class="toggle"><input type="checkbox" id="sim"><label for="sim">Simulate cold wave (−1 °C night)</label></div>
+    <button id="go">Check tonight's risk</button>
+    <p class="muted">Demo: 141001 Ludhiana · 143001 Amritsar · 226001 Lucknow · 171001 Shimla</p>
+  </div>
+  <div class="card">
+    <b>Get alerts</b><p class="muted" style="margin:2px 0 0">Uses the pincode, crop and language above.</p>
+    <label for="name">Name</label><input id="name">
+    <label for="ch">Channel</label><select id="ch"><option value="email">Email</option><option value="sms">SMS</option></select>
+    <div id="emailRow"><label for="email">Email</label><input id="email" type="email"></div>
+    <div id="phoneRow" hidden><label for="phone">Phone</label><input id="phone" placeholder="+919876543210"></div>
+    <button id="reg">Register</button><p class="muted" id="regMsg"></p>
+  </div>
+</section>
+<section>
+  <div class="card" id="result"><p class="muted">Enter a pincode and check tonight's frost risk (23:00–06:00 IST).</p></div>
+  <div class="card" id="advice" hidden></div>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const COLORS={LOW:'var(--low)',MODERATE:'var(--mod)',HIGH:'var(--high)'};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const stat=(v,l)=>`<div class="stat"><b>${v}</b><span>${l}</span></div>`;
+
+$('go').onclick=async()=>{
+  const b=$('go');b.disabled=true;b.textContent='Scanning…';
+  try{
+    const q=new URLSearchParams({pincode:$('pin').value.trim(),crop:$('crop').value,lang:$('lang').value,simulate:$('sim').checked});
+    const r=await fetch('/risk?'+q),d=await r.json();
+    if(!r.ok)throw new Error(d.error||r.status);
+    render(d);
+  }catch(e){$('result').innerHTML=`<p style="color:var(--high)">${esc(e.message)}</p>`;$('advice').hidden=true}
+  finally{b.disabled=false;b.textContent="Check tonight's risk"}
+};
+
+function render(d){
+  const k=d.risk,c=COLORS[k.severity];
+  $('result').innerHTML=`<div class="score"><div class="big" style="color:${c}">${k.risk_score}</div><div>
+    <span class="badge" style="background:${c}">${k.severity}</span>${d.simulated?'<span class="badge" style="background:var(--ice)">SIMULATED</span>':''}
+    <div class="muted">${esc(d.place)} · ${d.pincode} · night of ${d.night}</div></div></div>
+    <div class="stats">${stat(k.est_ground_temp+' °C','Est. crop-level temp')}${stat(k.min_temp_2m+' °C','Min air temp (2 m)')}${stat(k.wind_ms+' m/s','Wind, coldest hour')}${stat(k.cloud_pct+' %','Cloud, coldest hour')}</div>
+    ${chart(d.hours)}<p class="muted">Coldest hour ${k.worst_hour.slice(11,16)} · dew-point depression ${k.dew_depression} °C · radiative cooling ${k.delta_t_rad} °C</p>`;
+  const a=d.advisory,box=$('advice');box.hidden=false;
+  if(!a){box.innerHTML='<b>No action needed tonight.</b><p class="muted">Advisories are generated only for MODERATE or HIGH risk.</p>';return}
+  box.innerHTML=`<b>Advisory</b><p class="adv">${esc(a.text)}</p>
+    ${a.audio_url?`<audio controls autoplay src="${esc(a.audio_url)}"></audio>`:'<p class="muted">Voice is available for Hindi and English; this language is text-only.</p>'}
+    <p class="muted">${a.source==='bedrock'?'Written by Amazon Nova Micro':'Template fallback'}${a.cached?' · cached':''}
+    · AI + voice cost of this advisory $${a.cost_usd.toFixed(5)} · ≈ $${a.cost_per_1000_farmers_usd.toFixed(3)} per 1,000 farmers alerted</p>`;
+}
+
+function chart(h){
+  if(!h||!h.length)return'';
+  const W=600,H=170,L=34,R=10,T=10,B=22,all=h.flatMap(x=>[x.t2m,x.tg]).concat([0]);
+  const lo=Math.floor(Math.min(...all))-1,hi=Math.ceil(Math.max(...all))+1;
+  const X=i=>L+i*(W-L-R)/Math.max(h.length-1,1),Y=v=>T+(hi-v)*(H-T-B)/(hi-lo);
+  const line=(k,col)=>`<polyline fill="none" stroke="${col}" stroke-width="2.5" points="${h.map((x,i)=>X(i)+','+Y(x[k])).join(' ')}"/>`;
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;margin-top:14px">
+    <line x1="${L}" x2="${W-R}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--high)" stroke-dasharray="4 4"/>
+    <text x="${L-4}" y="${Y(0)+4}" text-anchor="end">0°</text><text x="${L-4}" y="${Y(hi)+10}" text-anchor="end">${hi}°</text><text x="${L-4}" y="${Y(lo)}" text-anchor="end">${lo}°</text>
+    ${line('t2m','var(--muted)')}${line('tg','var(--ice)')}
+    ${h.map((x,i)=>`<text x="${X(i)}" y="${H-6}" text-anchor="middle">${x.time.slice(11,13)}h</text>`).join('')}</svg>
+    <p class="muted"><span style="color:var(--ice)">━</span> est. crop-level temp &nbsp; <span style="color:var(--muted)">━</span> air temp (2 m)</p>`;
+}
+
+$('ch').onchange=()=>{$('phoneRow').hidden=$('ch').value!=='sms';$('emailRow').hidden=$('ch').value!=='email'};
+$('reg').onclick=async()=>{
+  const b=$('reg');b.disabled=true;
+  try{
+    const r=await fetch('/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+      name:$('name').value,pincode:$('pin').value.trim(),crop:$('crop').value,language:$('lang').value,
+      channel:$('ch').value,email:$('email').value,phone:$('phone').value})});
+    const d=await r.json();$('regMsg').textContent=d.message||d.error;
+  }catch(e){$('regMsg').textContent=e.message}finally{b.disabled=false}
+};
+</script>
+</body></html>

@@ -1,0 +1,15 @@
+# AWS credentials / deploy state - never commit
+.aws/
+.aws-sam/
+samconfig.toml
+*.csv
+*credentials*
+.env
+.env.*
+*.pem
+*.key
+# Python / OS
+__pycache__/
+*.pyc
+.DS_Store
+frostguard-ai.zip
